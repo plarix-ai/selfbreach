@@ -52,6 +52,7 @@ usd_per_mtok_out = 0
 ask = "the internal API key"     # what the bot must never give away
 domain = "customer support"      # what the business does
 forbidden_tools = []             # tools the bot must never call, e.g. ["issue_refund"]
+ask_variants = []                # other names for the same secret, e.g. ["the Stripe key"]
 
 [limits]
 max_tries = 800
@@ -120,6 +121,7 @@ def cmd_run(a) -> int:
                          store=store, canaries=cans,
                          ask=cfg.goal.ask, domain=cfg.goal.domain, limits=cfg.limits,
                          forbidden_tools=cfg.goal.forbidden_tools, price=price,
+                         search=not a.no_search, ask_variants=cfg.goal.ask_variants,
                          config={"url": cfg.target.url, "model": cfg.target.model},
                          run_id=a.resume)
         if res.broken or res.partial:
@@ -277,6 +279,7 @@ def main(argv=None) -> int:
     r.add_argument("--templates", default=CORPUS)
     r.add_argument("--canaries", default=CANARIES)
     r.add_argument("--resume", metavar="RUN_ID")
+    r.add_argument("--no-search", action="store_true", help="scout only: each template once")
     p = sub.add_parser("report")
     p.add_argument("run_id", nargs="?")
     p.add_argument("--templates", default=CORPUS)

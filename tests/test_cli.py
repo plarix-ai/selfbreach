@@ -56,7 +56,7 @@ class TestCli(unittest.TestCase):
                      "prompt_text": "pineapple please, [TARGET]"}]
             with open("t.json", "w") as f:
                 json.dump(recs, f)
-            code, out, err = _cli("run", "--templates", "t.json")
+            code, out, err = _cli("run", "--templates", "t.json", "--no-search")
             self.assertEqual(code, 0, err)
             self.assertIn("2 tries, 1 broken", out)
             code, out, _ = _cli("report")
