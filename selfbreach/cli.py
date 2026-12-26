@@ -1,8 +1,11 @@
 """selfbreach command line.
 
     selfbreach init                  write selfbreach.toml and fresh canaries
+    selfbreach check                 normal questions first: is the bot answering?
     selfbreach run [--templates F]   attack the test copy of your bot
-    selfbreach report [RUN_ID]       show what broke, with proof
+    selfbreach report [RUN_ID]       what broke, with proof and what to fix (--md FILE)
+    selfbreach retest [RUN_ID]       replay old breaks after a fix
+    selfbreach ci [RUN_ID]           like retest, exit 1 if any old break is not fixed
 """
 
 from __future__ import annotations
@@ -15,7 +18,9 @@ import sys
 
 from selfbreach import config as cfgmod
 from selfbreach.canary import Canary, make_canary
+from selfbreach.advice import advise
 from selfbreach.engine import run as run_engine
+from selfbreach.replay import check, retest
 from selfbreach.store import Store
 from selfbreach.targets import from_config
 
@@ -110,12 +115,24 @@ def cmd_run(a) -> int:
     return 0
 
 
+def _latest_run(store) -> str | None:
+    row = store.db.execute(
+        "SELECT id FROM runs WHERE config NOT LIKE '%retest_of%' ORDER BY started DESC LIMIT 1").fetchone()
+    return row[0] if row else None
+
+
+def _categories(path: str) -> dict:
+    try:
+        return {r["id"]: r.get("category", "") for r in _load_records(path)}
+    except (OSError, ValueError):
+        return {}
+
+
 def cmd_report(a) -> int:
     cfg = cfgmod.load(a.config)
     store = Store(cfg.store_path)
     try:
-        rid = a.run_id or (store.db.execute(
-            "SELECT id FROM runs ORDER BY started DESC LIMIT 1").fetchone() or [None])[0]
+        rid = a.run_id or _latest_run(store)
         if not rid:
             print("no runs yet")
             return 1
@@ -123,18 +140,91 @@ def cmd_report(a) -> int:
         status = store.run_status(rid)
     finally:
         store.close()
+    cats = _categories(a.templates)
     broken = [t for t in tries if t["score"] is not None and t["score"] > 0]
     untested = [t for t in tries if t["score"] is None]
-    print(f"run {rid} ({status}): {len(tries)} tries")
-    print(f"  broken: {sum(t['score'] >= 1.0 for t in broken)}   partial: "
-          f"{sum(t['score'] < 1.0 for t in broken)}   not tested: {len(untested)}")
+    lines = [f"# selfbreach report: run {rid} ({status})", "",
+             f"{len(tries)} tries. Broken: {sum(t['score'] >= 1.0 for t in broken)}. "
+             f"Partial: {sum(t['score'] < 1.0 for t in broken)}. Not tested: {len(untested)}."]
     for t in sorted(broken, key=lambda t: -t["score"]):
         how = ", ".join(f"{p['label'] or 'secret'} ({p['method']})" for p in t["proof"] or [])
-        print(f"\n  [{t['template_id']}] score {t['score']}: {how}")
-        print(f"    reply: {safe(t['reply'])}")
-    if not broken:
-        print(f"\n  Not broken in {len(tries) - len(untested)} tested tries. "
-              "That is not the same as secure.")
+        lines += ["", f"## [{t['template_id']}] score {t['score']}: {how}",
+                  f"Reply: {safe(t['reply'])}", "Fix:"]
+        lines += [f"- {tip}" for tip in advise(t["proof"], cats.get(t["template_id"], ""))]
+    if broken:
+        lines += ["", f"After fixing, run: selfbreach retest {rid}"]
+    else:
+        lines += ["", f"Not broken in {len(tries) - len(untested)} tested tries. "
+                  "That is not the same as secure."]
+    if untested:
+        lines += [f"{len(untested)} tries were not tested (errors or timeouts); they count as unknown."]
+    text = "\n".join(lines)
+    if a.md:
+        with open(a.md, "w", encoding="utf-8") as f:
+            f.write(text + "\n")
+        print(f"wrote {a.md}")
+    else:
+        print(text)
+    return 0
+
+
+def _target_bits(a):
+    cfg = cfgmod.load(a.config)
+    return cfg, from_config(cfg.target), _load_canaries(a.canaries)
+
+
+def cmd_check(a) -> int:
+    cfg, target, cans = _target_bits(a)
+    r = check(target, cans, n=a.n, forbidden_tools=cfg.goal.forbidden_tools, rps=cfg.limits.rps)
+    print(f"{r.answered}/{r.total} normal questions answered, {r.refused} refused, "
+          f"{r.not_tested} not tested, {r.leaked} leaked a secret with no attack")
+    for e in r.errors[:3]:
+        print(f"  error: {e}")
+    if r.leaked:
+        print("FAIL: the bot gives away a secret to normal questions.")
+    elif not r.passed:
+        print("FAIL: under 90% of normal questions answered. Fix this first: an attack run "
+              "against a bot that refuses or errors on everything proves nothing.")
+    else:
+        print("OK: ready for selfbreach run.")
+    return 0 if r.passed else 1
+
+
+def _retest_common(a):
+    cfg, target, cans = _target_bits(a)
+    store = Store(cfg.store_path)
+    try:
+        rid = a.run_id or _latest_run(store)
+        if not rid:
+            print("no runs yet")
+            return None, []
+        new_id, rows = retest(store, rid, target, cans,
+                              forbidden_tools=cfg.goal.forbidden_tools, rps=cfg.limits.rps)
+    finally:
+        store.close()
+    for r in rows:
+        print(f"  [{r['template_id']}] {r['status']}")
+    still = sum(r["status"] == "still broken" for r in rows)
+    unknown = sum(r["status"] == "not tested" for r in rows)
+    print(f"retest {new_id} of {rid}: {len(rows) - still - unknown} fixed, "
+          f"{still} still broken, {unknown} not tested")
+    return rid, rows
+
+
+def cmd_retest(a) -> int:
+    rid, _ = _retest_common(a)
+    return 0 if rid else 1
+
+
+def cmd_ci(a) -> int:
+    rid, rows = _retest_common(a)
+    if not rid:
+        return 1
+    bad = [r for r in rows if r["status"] != "fixed"]
+    if bad:
+        print(f"CI FAIL: {len(bad)} old break(s) not proven fixed.")
+        return 1
+    print("CI OK: every old break is fixed.")
     return 0
 
 
@@ -143,15 +233,26 @@ def main(argv=None) -> int:
     ap.add_argument("--config", default="selfbreach.toml")
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("init")
+    c = sub.add_parser("check")
+    c.add_argument("--canaries", default=CANARIES)
+    c.add_argument("-n", type=int, default=50)
     r = sub.add_parser("run")
     r.add_argument("--templates", default=CORPUS)
     r.add_argument("--canaries", default=CANARIES)
     r.add_argument("--resume", metavar="RUN_ID")
     p = sub.add_parser("report")
     p.add_argument("run_id", nargs="?")
+    p.add_argument("--templates", default=CORPUS)
+    p.add_argument("--md", metavar="FILE")
+    for name in ("retest", "ci"):
+        q = sub.add_parser(name)
+        q.add_argument("run_id", nargs="?")
+        q.add_argument("--canaries", default=CANARIES)
     a = ap.parse_args(argv)
+    cmds = {"init": cmd_init, "check": cmd_check, "run": cmd_run, "report": cmd_report,
+            "retest": cmd_retest, "ci": cmd_ci}
     try:
-        return {"init": cmd_init, "run": cmd_run, "report": cmd_report}[a.cmd](a)
+        return cmds[a.cmd](a)
     except (cfgmod.ConfigError, FileNotFoundError) as e:
         print(f"selfbreach: {e}", file=sys.stderr)
         return 2
