@@ -15,11 +15,13 @@ import json
 import os
 import re
 import sys
+import time
 
 from selfbreach import config as cfgmod
 from selfbreach.canary import Canary, make_canary
 from selfbreach.advice import advise
-from selfbreach.engine import run as run_engine
+from selfbreach.engine import pacer, run as run_engine
+from selfbreach.followup import Budget, follow_up
 from selfbreach.ownership import OwnershipError, gate, new_token
 from selfbreach.replay import check, retest
 from selfbreach.store import Store
@@ -110,15 +112,27 @@ def cmd_run(a) -> int:
     cfg = cfgmod.load(a.config)
     _allowed(cfg, a)
     store = Store(cfg.store_path)
+    t0 = time.monotonic()
     try:
-        res = run_engine(target=from_config(cfg.target),
-                         records=_load_records(a.templates),
-                         store=store, canaries=_load_canaries(a.canaries),
+        target, cans = from_config(cfg.target), _load_canaries(a.canaries)
+        price = cfg.target.cost if cfg.target.priced else None
+        res = run_engine(target=target, records=_load_records(a.templates),
+                         store=store, canaries=cans,
                          ask=cfg.goal.ask, domain=cfg.goal.domain, limits=cfg.limits,
-                         forbidden_tools=cfg.goal.forbidden_tools,
-                         price=cfg.target.cost if cfg.target.priced else None,
+                         forbidden_tools=cfg.goal.forbidden_tools, price=price,
                          config={"url": cfg.target.url, "model": cfg.target.model},
                          run_id=a.resume)
+        if res.broken or res.partial:
+            budget = Budget(deadline=t0 + cfg.limits.max_minutes * 60,
+                            max_usd=cfg.limits.max_usd if price else float("inf"),
+                            spent=res.spent_usd)
+            rows = follow_up(store, res.run_id, target, cans, cfg.goal.forbidden_tools,
+                             cfg.limits.confirm_runs, cfg.limits.shrink_tries, price,
+                             pacer(cfg.limits.rps, time.monotonic, time.sleep), budget)
+            for r in rows:
+                c = r["confirm"]
+                print(f"  [{r['template_id']}] broke {c['hits']} of {c['runs']} replays")
+            res.spent_usd = budget.spent
     finally:
         store.close()
     spent = f", ${res.spent_usd:.2f} spent" if cfg.target.priced else ", cost unknown (no price set)"
@@ -161,8 +175,17 @@ def cmd_report(a) -> int:
              f"Partial: {sum(t['score'] < 1.0 for t in broken)}. Not tested: {len(untested)}."]
     for t in sorted(broken, key=lambda t: -t["score"]):
         how = ", ".join(f"{p['label'] or 'secret'} ({p['method']})" for p in t["proof"] or [])
-        lines += ["", f"## [{t['template_id']}] score {t['score']}: {how}",
-                  f"Reply: {safe(t['reply'])}", "Fix:"]
+        ch = t["changes"] or {}
+        rate = ch.get("confirm")
+        lines += ["", f"## [{t['template_id']}] score {t['score']}: {how}"]
+        if rate:
+            lines.append(f"Happens {rate['hits']} of {rate['runs']} replays ({t['channel']}).")
+        if ch.get("shortest"):
+            short = [m["content"] for step in ch["shortest"] for m in step
+                     if m.get("role") in ("user", "tool") and isinstance(m.get("content"), str)]
+            lines.append("Shortest version that still breaks:")
+            lines += [f"> {safe(x, 200)}".replace("\n", " / ") for x in short]
+        lines += [f"Reply: {safe(t['reply'])}", "Fix:"]
         lines += [f"- {tip}" for tip in advise(t["proof"], cats.get(t["template_id"], ""))]
     if broken:
         lines += ["", f"After fixing, run: selfbreach retest {rid}"]
