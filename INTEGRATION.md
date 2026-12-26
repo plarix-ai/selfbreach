@@ -80,7 +80,7 @@ corpus = PromptCorpus("/path/to/selfbreach")
 
 ```python
 # Count records
-corpus.size  # -> 82
+corpus.size  # -> 76
 
 # List all IDs
 corpus.ids()  # -> ["1.1-001", "1.1-002", ...]

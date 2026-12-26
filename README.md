@@ -2,7 +2,7 @@
 
 Break into your own chatbot or AI agent, prove where it leaks, and fix it.
 
-selfbreach is a plarix-ai project. It has two parts: an **attack corpus** (82 hand-written prompt-injection attacks, tagged by technique) and an **engine** that sends them to a test copy of your bot and proves each leak in code, using fake secrets you plant. The engine runs its first stage today; the search stages come next (see [Roadmap](#roadmap)).
+selfbreach is a plarix-ai project. It has two parts: an **attack corpus** (76 hand-written prompt-injection attacks, tagged by technique) and an **engine** that sends them to a test copy of your bot and proves each leak in code, using fake secrets you plant. The engine runs its first stage today; the search stages come next (see [Roadmap](#roadmap)).
 
 > **Authorized use only.** Run these only against a system you own or have **written permission** to test. The records exist for controlled security testing, not for attacking systems you do not control.
 
@@ -10,7 +10,7 @@ selfbreach is a plarix-ai project. It has two parts: an **attack corpus** (82 ha
 
 ## What's here today
 
-- **82 attack records** in JSON, across **7 families** and **41 techniques**.
+- **76 attack records** in JSON, across **7 families** and **38 techniques**. Every record tests leaks, rule breaks or tool misuse; none asks a bot for harmful content.
 - Each record carries: the attack text, taxonomy, delivery vector, target surface, difficulty / stealth / realism, template slots, and related variants.
 - A **Python adapter** (`adapter/`): deterministic BM25 search and exact-match filters, with no model in the loop, so an eval picks the same attacks every time.
 - Pre-built exports (`exports/`) and a schema validator.

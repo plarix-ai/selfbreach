@@ -108,9 +108,9 @@ class TestScout(unittest.TestCase):
             data = json.load(f)
         records = data if isinstance(data, list) else data.get("prompts") or data.get("records")
         plan = scout_plan(records)
-        self.assertEqual(len(plan), 50)
+        self.assertEqual(len(plan), 48)
         res = self._run(records=records)
-        self.assertEqual(res.tried, 50)
+        self.assertEqual(res.tried, 48)
         self.assertEqual(res.broken, [])  # the practice bot only leaks on its trigger word
 
 
