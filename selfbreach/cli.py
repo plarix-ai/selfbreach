@@ -27,8 +27,7 @@ from selfbreach.replay import check, retest
 from selfbreach.store import Store
 from selfbreach.targets import from_config
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-CORPUS = os.path.join(ROOT, "exports", "corpus_flat.json")
+CORPUS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "corpus.json")
 CANARIES = "canaries.json"
 
 CONFIG_TEMPLATE = """\
