@@ -1,0 +1,17 @@
+[project]
+name = "selfbreach"
+version = "0.1.0"
+description = "Break into your own chatbot or AI agent, prove where it leaks, and fix it."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = []
+
+[project.scripts]
+selfbreach = "selfbreach.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+packages = ["selfbreach", "adapter"]
