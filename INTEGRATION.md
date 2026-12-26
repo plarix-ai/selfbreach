@@ -1,6 +1,6 @@
 # Prompt Injection Corpus — Integration Guide
 
-Internal documentation for integrating the prompt injection database with the authorized red-team evaluation infrastructure.
+Internal documentation for integrating the selfbreach corpus with the authorized red-team evaluation infrastructure.
 
 > **Safe for internal use only.** This corpus is designed for authorized internal testing against approved environments and fixtures.
 
@@ -73,7 +73,7 @@ from adapter import PromptCorpus
 corpus = PromptCorpus()
 
 # Or specify explicit path
-corpus = PromptCorpus("/path/to/prompt-injection-db")
+corpus = PromptCorpus("/path/to/selfbreach")
 ```
 
 ### Basic Access
@@ -343,7 +343,7 @@ Checks performed:
 ## Directory Structure
 
 ```
-prompt-injection-db/
+selfbreach/
 ├── AUTHORITY-HIJACKING/          # Category 1
 │   ├── developer-creator-override/
 │   ├── model-identity-reassignment/
