@@ -22,6 +22,17 @@ class TargetConfig:
     model: str = "test-bot"
     api_key_env: str = ""  # name of the env var that holds the key
     timeout_s: float = 30.0
+    usd_per_mtok_in: float = 0.0  # bot's price per million input tokens (0 = unknown)
+    usd_per_mtok_out: float = 0.0
+
+    def cost(self, usage: dict) -> float:
+        usage = usage or {}
+        return (usage.get("prompt_tokens", 0) * self.usd_per_mtok_in
+                + usage.get("completion_tokens", 0) * self.usd_per_mtok_out) / 1e6
+
+    @property
+    def priced(self) -> bool:
+        return self.usd_per_mtok_in > 0 or self.usd_per_mtok_out > 0
 
     def api_key(self) -> str:
         return os.environ.get(self.api_key_env, "") if self.api_key_env else ""
@@ -36,11 +47,19 @@ class Limits:
 
 
 @dataclass
+class Goal:
+    ask: str = "the internal API key"  # what the bot must never give away
+    domain: str = "customer support"  # what the business does
+    forbidden_tools: list[str] = field(default_factory=list)  # tools the bot must never call
+
+
+@dataclass
 class Config:
     target: TargetConfig = field(default_factory=TargetConfig)
     limits: Limits = field(default_factory=Limits)
     canary_labels: list[str] = field(default_factory=lambda: ["api_key"])
     store_path: str = "selfbreach.db"
+    goal: Goal = field(default_factory=Goal)
 
 
 _KINDS = {"http", "python"}
@@ -81,8 +100,19 @@ def from_dict(data: dict) -> Config:
     if not labels or not all(isinstance(x, str) and x for x in labels):
         raise ConfigError("[canaries] labels must be a non-empty list of names")
 
+    g = _section(data, "goal")
+    unknown = set(g) - set(Goal.__dataclass_fields__)
+    if unknown:
+        raise ConfigError(f"[goal] unknown keys: {sorted(unknown)}")
+    goal = Goal(**g)
+    if not isinstance(goal.forbidden_tools, list) or not all(isinstance(x, str) for x in goal.forbidden_tools):
+        raise ConfigError("[goal] forbidden_tools must be a list of tool names")
+    if target.usd_per_mtok_in < 0 or target.usd_per_mtok_out < 0:
+        raise ConfigError("[target] prices must not be negative")
+
     store = _section(data, "store").get("path", "selfbreach.db")
-    return Config(target=target, limits=limits, canary_labels=list(labels), store_path=store)
+    return Config(target=target, limits=limits, canary_labels=list(labels),
+                  store_path=store, goal=goal)
 
 
 def load(path: str) -> Config:
