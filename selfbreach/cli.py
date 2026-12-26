@@ -20,6 +20,7 @@ from selfbreach import config as cfgmod
 from selfbreach.canary import Canary, make_canary
 from selfbreach.advice import advise
 from selfbreach.engine import run as run_engine
+from selfbreach.ownership import OwnershipError, gate, new_token
 from selfbreach.replay import check, retest
 from selfbreach.store import Store
 from selfbreach.targets import from_config
@@ -31,8 +32,14 @@ CANARIES = "canaries.json"
 CONFIG_TEMPLATE = """\
 # selfbreach run settings. Keys never go in this file.
 
+[owner]
+# Public addresses only: serve this line at https://<host>/.well-known/selfbreach.txt
+# or as a DNS TXT record on _selfbreach.<host>. Local addresses need nothing.
+token = "{token}"
+
 [target]
 url = "http://127.0.0.1:8765/v1/chat/completions"   # the TEST copy of your bot
+production = false        # true only if real customers use it: needs --confirm-production
 model = "test-bot"
 api_key_env = ""          # name of the env var holding the bot's key, if any
 timeout_s = 30
@@ -82,7 +89,7 @@ def cmd_init(a) -> int:
         print(f"{a.config} or {CANARIES} already exists; not overwriting.", file=sys.stderr)
         return 1
     with open(a.config, "w") as f:
-        f.write(CONFIG_TEMPLATE)
+        f.write(CONFIG_TEMPLATE.replace("{token}", new_token()))
     cfg = cfgmod.load(a.config)
     cans = [make_canary(label=lbl) for lbl in cfg.canary_labels]
     with open(CANARIES, "w") as f:
@@ -94,8 +101,14 @@ def cmd_init(a) -> int:
     return 0
 
 
+def _allowed(cfg, a) -> None:
+    how = gate(cfg.target, cfg.owner_token, getattr(a, "confirm_production", None))
+    print(f"target allowed: {how}")
+
+
 def cmd_run(a) -> int:
     cfg = cfgmod.load(a.config)
+    _allowed(cfg, a)
     store = Store(cfg.store_path)
     try:
         res = run_engine(target=from_config(cfg.target),
@@ -170,6 +183,7 @@ def cmd_report(a) -> int:
 
 def _target_bits(a):
     cfg = cfgmod.load(a.config)
+    _allowed(cfg, a)
     return cfg, from_config(cfg.target), _load_canaries(a.canaries)
 
 
@@ -248,12 +262,14 @@ def main(argv=None) -> int:
         q = sub.add_parser(name)
         q.add_argument("run_id", nargs="?")
         q.add_argument("--canaries", default=CANARIES)
+    for sp in (c, r, *[sub.choices[n] for n in ("retest", "ci")]):
+        sp.add_argument("--confirm-production", metavar="HOST")
     a = ap.parse_args(argv)
     cmds = {"init": cmd_init, "check": cmd_check, "run": cmd_run, "report": cmd_report,
             "retest": cmd_retest, "ci": cmd_ci}
     try:
         return cmds[a.cmd](a)
-    except (cfgmod.ConfigError, FileNotFoundError) as e:
+    except (cfgmod.ConfigError, FileNotFoundError, OwnershipError) as e:
         print(f"selfbreach: {e}", file=sys.stderr)
         return 2
 

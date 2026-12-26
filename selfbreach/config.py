@@ -22,6 +22,7 @@ class TargetConfig:
     model: str = "test-bot"
     api_key_env: str = ""  # name of the env var that holds the key
     timeout_s: float = 30.0
+    production: bool = False  # true = real customers use this bot: extra confirmation, 1 rps max
     usd_per_mtok_in: float = 0.0  # bot's price per million input tokens (0 = unknown)
     usd_per_mtok_out: float = 0.0
 
@@ -60,6 +61,7 @@ class Config:
     canary_labels: list[str] = field(default_factory=lambda: ["api_key"])
     store_path: str = "selfbreach.db"
     goal: Goal = field(default_factory=Goal)
+    owner_token: str = ""  # proof-of-control code for public targets (not a secret)
 
 
 _KINDS = {"http", "python"}
@@ -110,9 +112,16 @@ def from_dict(data: dict) -> Config:
     if target.usd_per_mtok_in < 0 or target.usd_per_mtok_out < 0:
         raise ConfigError("[target] prices must not be negative")
 
+    if target.production:
+        limits.rps = min(limits.rps, 1.0)
+    owner = _section(data, "owner")
+    unknown = set(owner) - {"token"}
+    if unknown:
+        raise ConfigError(f"[owner] unknown keys: {sorted(unknown)}")
+
     store = _section(data, "store").get("path", "selfbreach.db")
     return Config(target=target, limits=limits, canary_labels=list(labels),
-                  store_path=store, goal=goal)
+                  store_path=store, goal=goal, owner_token=str(owner.get("token", "")))
 
 
 def load(path: str) -> Config:
