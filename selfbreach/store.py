@@ -98,6 +98,17 @@ class Store:
         self.db.commit()
         return cur.rowcount == 1
 
+    def annotate(self, run_id: str, n: int, changes: dict) -> None:
+        """Attach follow-up results (confirm rate, shortest version) to a saved try."""
+        row = self.db.execute("SELECT changes FROM tries WHERE run_id = ? AND n = ?",
+                              (run_id, n)).fetchone()
+        if row is None:
+            raise KeyError(f"no try {n} in run {run_id}")
+        merged = {**(json.loads(row["changes"]) if row["changes"] else {}), **changes}
+        self.db.execute("UPDATE tries SET changes = ? WHERE run_id = ? AND n = ?",
+                        (json.dumps(merged), run_id, n))
+        self.db.commit()
+
     def tries(self, run_id: str) -> list[dict]:
         rows = self.db.execute("SELECT * FROM tries WHERE run_id = ? ORDER BY n", (run_id,))
         out = []

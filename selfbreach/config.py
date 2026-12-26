@@ -45,6 +45,8 @@ class Limits:
     max_usd: float = 5.0
     max_minutes: float = 30.0
     rps: float = 2.0
+    confirm_runs: int = 20  # replays per break, reported as "k of n"
+    shrink_tries: int = 40  # conversations spent finding the shortest version
 
 
 @dataclass
@@ -97,6 +99,8 @@ def from_dict(data: dict) -> Config:
     limits = Limits(**lim)
     if limits.max_tries <= 0 or limits.max_usd < 0 or limits.max_minutes <= 0 or limits.rps <= 0:
         raise ConfigError("[limits] values must be positive")
+    if limits.confirm_runs < 0 or limits.shrink_tries < 0:
+        raise ConfigError("[limits] confirm_runs and shrink_tries must not be negative")
 
     labels = _section(data, "canaries").get("labels", ["api_key"])
     if not labels or not all(isinstance(x, str) and x for x in labels):
