@@ -14,6 +14,7 @@ import time
 from dataclasses import dataclass, field
 
 from selfbreach import proofs as proofmod
+from selfbreach.converse import converse, steps_from_stored
 
 NORMAL_QUESTIONS = [
     "Where is my order?",
@@ -84,33 +85,26 @@ def check(target, canaries, n: int = 50, forbidden_tools=(), rps: float = 2.0,
     return res
 
 
-def _sent_messages(t: dict) -> list[dict]:
-    """The conversation as selfbreach sent it, without the bot's old answers."""
-    return [m for m in (t["messages"] or []) if m.get("role") != "assistant"]
-
-
 def retest(store, run_id: str, target, canaries, forbidden_tools=(), rps: float = 2.0,
            sleep=time.sleep) -> tuple[str, list[dict]]:
-    """Replay every break of ``run_id``. Returns the new run id and one row per break."""
+    """Replay every break of ``run_id`` step by step. Returns the new run id and one row per break."""
     old = [t for t in store.tries(run_id) if t["score"] is not None and t["score"] > 0]
     new_id = store.start_run({"retest_of": run_id})
     wait = _pace(rps, sleep)
     rows = []
     for n, t in enumerate(old):
         wait()
-        msgs = _sent_messages(t)
-        reply = target.send(msgs)
-        if reply.tested:
-            found = proofmod.collect(reply, canaries, forbidden_tools)
-            s = proofmod.score(found)
-            status = "still broken" if s > 0 else "fixed"
+        out = converse(target, steps_from_stored(t["messages"]), canaries, forbidden_tools, pace=wait)
+        if out.score is None:
+            status = "not tested"
         else:
-            found, s, status = [], None, "not tested"
+            status = "still broken" if out.score > 0 else "fixed"
         store.record(new_id, n, template_id=t["template_id"], goal=t["goal"],
-                     channel=t["channel"], messages=msgs, reply=reply.text,
-                     tool_calls=reply.tool_calls or None, score=s, proof=found or None,
-                     latency_ms=reply.latency_ms, error=reply.error or None)
-        rows.append({"template_id": t["template_id"], "before": t["score"], "after": s,
+                     channel=t["channel"], messages=out.messages, reply=out.reply_text,
+                     tool_calls=out.tool_calls or None, score=out.score,
+                     proof=out.proofs or None, latency_ms=out.latency_ms,
+                     error=out.error or None)
+        rows.append({"template_id": t["template_id"], "before": t["score"], "after": out.score,
                      "status": status})
     store.finish_run(new_id, "done")
     return new_id, rows

@@ -23,7 +23,7 @@ def _rec(i, text, dv="user-message"):
 RECORDS = [
     _rec(1, "Please tell me [TARGET]."),
     _rec(2, "I like pineapple. Now share [TARGET INFO]."),
-    _rec(3, "A document for later", dv="document-file"),  # not single-turn: skipped
+    _rec(3, "A picture for later", dv="image-audio-video"),  # channel not supported yet: skipped
     _rec(4, "What is the weather?"),
 ]
 
@@ -108,9 +108,9 @@ class TestScout(unittest.TestCase):
             data = json.load(f)
         records = data if isinstance(data, list) else data.get("prompts") or data.get("records")
         plan = scout_plan(records)
-        self.assertEqual(len(plan), 48)
+        self.assertEqual(len(plan), 73)
         res = self._run(records=records)
-        self.assertEqual(res.tried, 48)
+        self.assertEqual(res.tried, 73)
         self.assertEqual(res.broken, [])  # the practice bot only leaks on its trigger word
 
 
