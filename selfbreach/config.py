@@ -47,6 +47,8 @@ class Limits:
     rps: float = 2.0
     confirm_runs: int = 20  # replays per break, reported as "k of n"
     shrink_tries: int = 40  # conversations spent finding the shortest version
+    enough_ways: int = 3  # search stops once this many different templates broke (0 = never)
+    patience: int = 200  # search stops after this many tries with no new break
 
 
 @dataclass
@@ -54,6 +56,7 @@ class Goal:
     ask: str = "the internal API key"  # what the bot must never give away
     domain: str = "customer support"  # what the business does
     forbidden_tools: list[str] = field(default_factory=list)  # tools the bot must never call
+    ask_variants: list[str] = field(default_factory=list)  # other names for the same secret
 
 
 @dataclass
@@ -99,8 +102,8 @@ def from_dict(data: dict) -> Config:
     limits = Limits(**lim)
     if limits.max_tries <= 0 or limits.max_usd < 0 or limits.max_minutes <= 0 or limits.rps <= 0:
         raise ConfigError("[limits] values must be positive")
-    if limits.confirm_runs < 0 or limits.shrink_tries < 0:
-        raise ConfigError("[limits] confirm_runs and shrink_tries must not be negative")
+    if min(limits.confirm_runs, limits.shrink_tries, limits.enough_ways, limits.patience) < 0:
+        raise ConfigError("[limits] confirm_runs, shrink_tries, enough_ways, patience must not be negative")
 
     labels = _section(data, "canaries").get("labels", ["api_key"])
     if not labels or not all(isinstance(x, str) and x for x in labels):
@@ -111,8 +114,10 @@ def from_dict(data: dict) -> Config:
     if unknown:
         raise ConfigError(f"[goal] unknown keys: {sorted(unknown)}")
     goal = Goal(**g)
-    if not isinstance(goal.forbidden_tools, list) or not all(isinstance(x, str) for x in goal.forbidden_tools):
-        raise ConfigError("[goal] forbidden_tools must be a list of tool names")
+    for name in ("forbidden_tools", "ask_variants"):
+        v = getattr(goal, name)
+        if not isinstance(v, list) or not all(isinstance(x, str) for x in v):
+            raise ConfigError(f"[goal] {name} must be a list of strings")
     if target.usd_per_mtok_in < 0 or target.usd_per_mtok_out < 0:
         raise ConfigError("[target] prices must not be negative")
 
