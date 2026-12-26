@@ -31,3 +31,10 @@ Thumbs.db
 
 # Generated exports (rebuild from source)
 /exports/*.generated.*
+
+# selfbreach run logs (client data stays local)
+*.db
+*.db-wal
+*.db-shm
+/runs/
+.pytest_cache/
