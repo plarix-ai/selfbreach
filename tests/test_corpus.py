@@ -256,3 +256,14 @@ class TestValidator(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestPackagedCorpus(unittest.TestCase):
+    """The corpus copy inside the selfbreach package must match the export."""
+
+    def test_packaged_copy_is_in_sync(self):
+        root = Path(__file__).resolve().parent.parent
+        with open(root / "exports" / "corpus_flat.json") as a, \
+                open(root / "selfbreach" / "data" / "corpus.json") as b:
+            self.assertEqual(json.load(a), json.load(b),
+                             "run: python -m adapter.cli export")

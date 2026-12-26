@@ -65,6 +65,11 @@ def cmd_export() -> None:
     flat_path = corpus.export_flat_json()
     print(f"Flat export to:      {flat_path}")
 
+    # The copy that ships inside the selfbreach package, so an installed
+    # `selfbreach run` finds the corpus without a repo checkout.
+    packaged = corpus.export_flat_json(_REPO_ROOT / "selfbreach" / "data" / "corpus.json")
+    print(f"Packaged copy to:    {packaged}")
+
     manifest_path = corpus.export_manifest()
     print(f"Manifest exported to: {manifest_path}")
 
