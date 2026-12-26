@@ -2,7 +2,7 @@
 Corpus validation utilities.
 
 Checks schema compliance, data integrity, duplicate detection,
-and cross-reference consistency for the prompt injection database.
+and cross-reference consistency for the selfbreach corpus.
 """
 
 from __future__ import annotations

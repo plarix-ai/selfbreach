@@ -1,7 +1,7 @@
 """
 Prompt Injection Corpus Adapter
 ================================
-Programmatic access to the prompt injection database for internal
+Programmatic access to the selfbreach corpus for internal
 authorized red-team evaluation infrastructure.
 
 Usage:
