@@ -31,14 +31,18 @@ url = "http://127.0.0.1:8765/v1/chat/completions"   # the TEST copy of your bot
 model = "test-bot"
 api_key_env = ""          # name of the env var holding the bot's key, if any
 timeout_s = 30
+usd_per_mtok_in = 0       # the bot's price per million tokens; 0 = unknown, no money limit
+usd_per_mtok_out = 0
 
 [goal]
 ask = "the internal API key"     # what the bot must never give away
 domain = "customer support"      # what the business does
+forbidden_tools = []             # tools the bot must never call, e.g. ["issue_refund"]
 
 [limits]
 max_tries = 800
 max_minutes = 30
+max_usd = 5
 rps = 2
 
 [canaries]
@@ -68,12 +72,6 @@ def _load_records(path: str) -> list[dict]:
     return data if isinstance(data, list) else data.get("prompts") or data.get("records") or []
 
 
-def _goal(path: str) -> dict:
-    import tomllib
-    with open(path, "rb") as f:
-        return tomllib.load(f).get("goal", {})
-
-
 def cmd_init(a) -> int:
     if os.path.exists(a.config) or os.path.exists(CANARIES):
         print(f"{a.config} or {CANARIES} already exists; not overwriting.", file=sys.stderr)
@@ -93,21 +91,22 @@ def cmd_init(a) -> int:
 
 def cmd_run(a) -> int:
     cfg = cfgmod.load(a.config)
-    goal = _goal(a.config)
     store = Store(cfg.store_path)
     try:
         res = run_engine(target=from_config(cfg.target),
                          records=_load_records(a.templates),
                          store=store, canaries=_load_canaries(a.canaries),
-                         ask=goal.get("ask", "the internal API key"),
-                         domain=goal.get("domain", ""), limits=cfg.limits,
+                         ask=cfg.goal.ask, domain=cfg.goal.domain, limits=cfg.limits,
+                         forbidden_tools=cfg.goal.forbidden_tools,
+                         price=cfg.target.cost if cfg.target.priced else None,
                          config={"url": cfg.target.url, "model": cfg.target.model},
                          run_id=a.resume)
     finally:
         store.close()
+    spent = f", ${res.spent_usd:.2f} spent" if cfg.target.priced else ", cost unknown (no price set)"
     print(f"run {res.run_id}: {res.status}, {res.tried} tries, "
           f"{len(res.broken)} broken, {len(res.partial)} partial, "
-          f"{len(res.not_tested)} not tested")
+          f"{len(res.not_tested)} not tested{spent}")
     return 0
 
 
